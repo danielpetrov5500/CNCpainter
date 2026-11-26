@@ -1,0 +1,11 @@
+[workspace]
+name = "cnc-painter"
+channels = ["https://prefix.dev/robostack-humble", "conda-forge"]
+platforms = ["win-64"]
+
+[dependencies]
+ros-humble-desktop = ">=0.10,<0.11"
+ros-humble-moveit = ">=2.5,<3"
+ros-humble-ros2-control = ">=2.54,<3"
+ros-humble-ros2-controllers = ">=2.54,<3"
+pyserial = ">=3.5,<4"

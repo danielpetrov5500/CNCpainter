@@ -1,0 +1,32 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: base
+    Background Color: 48; 52; 58
+  Displays:
+    - Class: moveit_rviz_plugin/MotionPlanning
+      Name: MotionPlanning
+      Enabled: true
+      Robot Description: robot_description
+      Planning Request:
+        Planning Group: arm
+        Interactive Marker Size: 0.045
+        Query Goal State: true
+        Query Start State: false
+      Scene Robot:
+        Show Robot Visual: true
+        Robot Alpha: 1
+        Links:
+          All Links Enabled: true
+  Tools:
+    - Class: rviz_default_plugins/Interact
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 0.85
+      Pitch: 0.45
+      Yaw: 1.2
+      Focal Point: {X: -0.06, Y: 0, Z: 0.06}

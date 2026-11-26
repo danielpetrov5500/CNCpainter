@@ -1,0 +1,27 @@
+CNC Painter | MoveIt 2 simulation | Windows x64
+
+Extract the entire ZIP to a writable folder on your PC.
+
+1. On a new PC run Install.exe and wait for Finished. Internet access and
+   Windows Package Manager (winget) are required. Windows may request
+   administrator access for the Visual Studio tools. If this PC already
+   runs the painter in Pixi under %USERPROFILE%\cnc-painter, skip this step.
+2. Run Create.exe. It creates painter-simulation beside these launchers.
+   If that folder already contains a project, Create keeps it.
+3. Run Open.exe. Leave the console open while RViz is running.
+   Select arm in MotionPlanning. Drag the holder goal along X or Z, then
+   click Plan & Execute. Use joint goals for the table.
+   Ctrl+C in the console closes the simulation.
+
+Sharing
+Send the original ZIP for a fresh model. To share edits, close the simulation,
+then zip this launcher folder including painter-simulation. Use your usual
+file-sharing service. Each colleague extracts the ZIP, runs Install.exe once
+if needed, then Open.exe. Each PC manages its own ROS/Pixi dependencies.
+
+Existing work
+This kit starts with the assembled arm and disk from the shared STEP file.
+If you already edited a launcher project on your PC, copy its entire
+painter-simulation folder beside these executables in a fresh extraction
+before running Open.exe. If your edits are in a separate Setup Assistant
+configuration package, that package must be shared separately.

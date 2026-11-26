@@ -1,0 +1,91 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="cnc_painter">
+  <link name="base">
+    <visual>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/base.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/base.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="upper_arm">
+    <visual>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/upper_arm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/upper_arm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="forearm">
+    <visual>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/forearm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/forearm.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="brush_holder">
+    <visual>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/brush_holder.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/brush_holder.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="turntable">
+    <visual>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/turntable.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://cnc_painter_description/meshes/turntable.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="shoulder" type="continuous">
+    <parent link="base" />
+    <child link="upper_arm" />
+    <origin xyz="-0.2135940000 0.0000000000 0.0261500000" />
+    <axis xyz="0 -1 0" />
+    <limit effort="1" velocity="0.25" />
+  </joint>
+  <joint name="elbow" type="continuous">
+    <parent link="upper_arm" />
+    <child link="forearm" />
+    <origin xyz="0.0603307541 0.0000000000 0.1098072233" />
+    <axis xyz="0 -1 0" />
+    <limit effort="1" velocity="0.25" />
+  </joint>
+  <joint name="wrist" type="continuous">
+    <parent link="forearm" />
+    <child link="brush_holder" />
+    <origin xyz="0.0860660033 -0.0126857757 0.0361336834" />
+    <axis xyz="0 -1 0" />
+    <limit effort="1" velocity="0.25" />
+  </joint>
+  <joint name="table_rotation" type="continuous">
+    <parent link="base" />
+    <child link="turntable" />
+    <origin xyz="0.0000000000 0.0000000000 0.0000000000" />
+    <axis xyz="0 0 1" />
+    <limit effort="1" velocity="0.25" />
+  </joint>
+</robot>

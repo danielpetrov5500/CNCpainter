@@ -1,0 +1,13 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 50
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    painter_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+painter_controller:
+  ros__parameters:
+    joints: [shoulder, elbow, wrist, table_rotation]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: true

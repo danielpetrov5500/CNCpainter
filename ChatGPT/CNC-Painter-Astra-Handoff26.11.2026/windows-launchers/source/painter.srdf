@@ -1,0 +1,9 @@
+<robot name="cnc_painter">
+  <group name="arm"><chain base_link="base" tip_link="brush_holder"/></group>
+  <group name="table"><joint name="table_rotation"/></group>
+  <group name="painter"><group name="arm"/><group name="table"/></group>
+  <disable_collisions link1="base" link2="upper_arm" reason="Adjacent"/>
+  <disable_collisions link1="upper_arm" link2="forearm" reason="Adjacent"/>
+  <disable_collisions link1="forearm" link2="brush_holder" reason="Adjacent"/>
+  <disable_collisions link1="base" link2="turntable" reason="Adjacent"/>
+</robot>
