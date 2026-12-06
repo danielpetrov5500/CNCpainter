@@ -2,7 +2,9 @@
 
 RobotPainterCNC uses a three-joint arm and a rotating table to move an airbrush around a 3D-printed figurine. The paint slicer turns an STL into a synchronized path for the arm and table. MoveIt previews and runs that path in simulation. A separate ESP32 mode connects MoveIt to the real motors over USB serial for hardware commissioning.
 
-The [original project handoff](CNC-Painter-Astra-Handoff26.11.2026/CNC-Painter-BG.md) records the CAD measurements, design history, and earlier Windows setup. Use this README for the current executables, slicer workflow, and hardware status.
+The [original project handoff](CNC-Painter-Astra-Handoff26.11.2026/CNC-Painter-BG.md) records the CAD measurements, design history, and earlier Windows setup. Use this README for the current executables and slicer workflow. The [4 December handoff](Handoff-2026-12-04.md) is the current description of the hardware, firmware, bridge and MoveIt model. The 1 and 2 December handoffs are kept for history only.
+
+> **Changed on 2 to 4 December 2026.** The wrist is no longer a MoveIt joint: the ESP32 keeps the airbrush level. The launcher has **Go to zero**, **Find zero pulse**, **Level wrist**, a turntable button and a **Paint** menu with a cylinder example. Servo calibration is built into the firmware. The paint slicer sections below still describe the three-joint arm and have not been updated: the hardware bridge refuses the slicer's wrist targets.
 
 ## Run the cylinder demo
 
@@ -67,29 +69,31 @@ This version slices a side pass at one pitch. A missed ray, unreachable pose, ex
 
 Restart the launcher to pick up changes to the MoveIt launch configuration. The slicer's paint-pass speed is set by its own RPM field and its arm-velocity check.
 
-## ESP32 hardware commissioning
+## ESP32 hardware
 
-The native [KiCad schematic](../electricalcncpainter/electricalcncpainter.kicad_sch) is the current electrical reference. The earlier PDF is part of the original handoff.
+The native [KiCad schematic](../electricalcncpainter/electricalcncpainter.kicad_sch) is the electrical reference, except that the left shoulder servo now uses GPIO9 because GPIO10 is damaged on this board.
 
 | Motor in KiCad | Joint | ESP32-S3 signals |
 | --- | --- | --- |
-| M2 MG996R Left Base | `shoulder` | GPIO10 PWM |
+| M2 MG996R Left Base | `shoulder` | GPIO9 PWM |
 | M3 MG996R Right Base | `shoulder` | GPIO11 PWM |
 | M4 MG996R Elbow | `elbow` | GPIO12 PWM |
-| M5 28BYJ-48 Wrist | `wrist` | GPIO4–7 to ULN2003 IN1–IN4 |
-| M1 Y35ST26 Turntable | `table_rotation` | A4988 STEP GPIO36, DIR GPIO35, active-low ENABLE GPIO37 |
+| M5 28BYJ-48 Wrist | none: levelled by the ESP32 | GPIO4–7 to ULN2003 IN1–IN4 |
+| M1 SY35ST26 Turntable | `table_rotation` | A4988 STEP GPIO36, DIR GPIO35, active-low ENABLE GPIO37, full steps |
 
-1. Check that GPIO35–37 are available on the specific ESP32-S3 variant. Some variants use them for octal memory. Verify the real servo supply and the installed servo's rating since the drawing labels the servo supply +7 V. In the drawing, the A4988 RESET and SLEEP are tied directly to its 3.3 V logic supply. That fixed connection needs no resistor.
-2. In [main.py](../CNChandiling/ESP32_controller/main.py), set each motor's `REVERSE_` switch to match its mounting. `True` reverses the sign of that motor's angle change. The two base MG996Rs share one shoulder target, with independent zero pulses, pulse scales, and reversals. Test their directions and zeros individually before coupling them. Confirm positional servo operation, actual travel, output step counts, and the motor driver's step mode.
-3. Copy `main.py` to the MicroPython board and restart it. Release the serial port by closing the upload tool or terminal. In RobotPainterCNC, click **Refresh**, select the board's COM port, and turn the bridge on. Changing modes restarts MoveIt with the selected controller. The launcher can add pyserial to the Pixi environment if needed.
-4. Align the machine to the calibrated zero and click **Reference zero**. The first reference after a board reset starts servo PWM at zero. A reconnect to an already referenced board resumes its existing estimate. Try small, individual joint motions before combining axes.
+1. Select the board's COM port in RobotPainterCNC and switch **ESP32 bridge** on.
+2. Support the arm and click **Go to zero**. The servos drive to the zero position.
+3. Use **Level wrist** until the airbrush is level and click **Confirm wrist level**. The ESP32 then keeps that angle while the arm moves and remembers it across restarts.
+4. Click **Start MoveIt**, drag the point on the wrist axis in RViz and use **Plan & Execute**.
+5. **Turntable 3 RPM** starts and stops the table. **Paint → Cylinder example** paints the side of a cylinder; **Insert STL** is a placeholder.
 
-MoveIt speaks radians through `/painter_controller/follow_joint_trajectory`. The bridge converts to degrees, sends timed position segments over the MicroPython USB console, and publishes estimated joint states. The firmware's configured ceiling is 20°/s per joint. The bridge sends segments of up to 80 ms. Cancellation or USB loss leaves the last accepted segment to finish, and driven outputs retain their last command. Board positions come from commanded pulses and step counts. Reference again after resetting and realigning if a motor stalls or the machine is moved by hand.
+The servo zero pulses, scales and limits are measured values built into the firmware; see the [firmware guide](../CNChandiling/ESP32_micro_ROS/README.md). The bridge, its services and the cylinder job are described in the [hardware control guide](../CNChandiling/MoveIt_to_ESP32_CompatLayer/README.md). Board positions are commanded values, not measurements: use Go to zero again if a servo stalls or the arm is moved by hand.
 
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
+| **Goal accepted, then servo_zero_unset_gpio10** | The firmware rejected the shoulder waypoint during preflight. Recover the individual pulse widths that hold the paired shoulder servos at the operator-set pose. See the [commissioning handoff](Handoff-2026-12-01.md). |
 | **No COM ports detected** | Simulation can run with the bridge off. For hardware, plug in the controller, then click **Refresh** and select its console port. |
 | **The slicer cannot reach MoveIt** | Check that RobotPainterCNC is in simulation mode and RViz has finished opening. If several launcher windows are open, enter the intended ROS domain from its log. |
 | **The STL is off the edge or rotated** | Check the STL orientation at table zero, mm scale, and Part shift X/Y. The slicer applies an automatic Z shift to tabletop height. |
@@ -128,5 +132,13 @@ For command-line slicing, see the [slicer guide and STL example](../CNChandiling
 | Windows launcher | Reused the installed MoveIt environment, opened RViz, and activated the simulated controllers. A clean-machine install remains untested. |
 | PaintSlicer.exe | Built and tested the cylinder preview from the Windows UI. MoveIt received the path in RViz. Binary and ASCII STL readers were also checked. |
 | Synchronized execution | MoveIt completed one full simulated revolution around the off-center demo cylinder. The default 3° geometry sampling gave a worst sampled standoff error of approximately 0.023 mm at a target of 40 mm. A two-revolution path was checked offline. |
-| ESP32 bridge and firmware | Tested in ROS with a simulated serial transport and GPIO. That test covered reference gating, unit conversion, motor direction, and travel rejection. Physical USB, motor motion, measured nozzle geometry, and calibration remain to be verified. |
+| ESP32 bridge and firmware | Physical USB status, passive zero and uncalibrated-target rejection verified on the ESP32. The operator reported GPIO10 bench movement. Assembled-arm trajectory execution is pending verified servo zeros and directions. Nozzle geometry still needs measurement. |
 | Paint coverage | Current implementation supports simulated side passes. Real spray control, coverage measurement, and passes for occluded surfaces remain open. |
+
+## micro-ROS over USB
+
+For the native ESP32-S3 firmware and Windows Agent installation, see the [micro-ROS USB guide](../CNChandiling/ESP32_micro_ROS/README.md). Clear **micro-ROS (USB)** in the launcher to use the previous MicroPython firmware.
+
+## Manual launch pose
+
+Support the arm and set the upper arm 21.8 degrees away from the table from vertical. Set the forearm 8.5 degrees toward the table from vertical. Align wrist and table to their zero marks. After a board reset, **Reference zero** records this placement with servo outputs off. Simulation starts at the same pose, named **operator_reference** in the MoveIt **painter** group. The ESP32 counts movement from this manual reference. Measure each servo zero pulse at this pose. Reconnecting to an already referenced board resumes its existing position estimate.
