@@ -1,5 +1,7 @@
 # Rotary paint slicer
 
+> **Simulation only, and out of date since 3 December 2026.** The slicer still plans a wrist joint. The current MoveIt model has none (the ESP32 keeps the airbrush level) and the hardware bridge refuses wrist targets, so slicer paths cannot run on the real arm or against the current model until the slicer is reworked. For painting on the real arm use **Paint → Cylinder example** in RobotPainterCNC.
+
 Open **RobotPainterCNC.exe** with the **ESP32 bridge OFF** and wait for RViz.
 Open **PaintSlicer.exe** from the project root. Leave the STL field empty for
 the off-center cylinder, or use **Browse STL** and enter your measured nozzle

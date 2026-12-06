@@ -1,9 +1,24 @@
 <robot name="cnc_painter">
-  <group name="arm"><chain base_link="base" tip_link="brush_holder"/></group>
+  <!-- Shoulder and elbow place the wrist axis: the origin of the level airbrush link, so the drag point in RViz stays level. The wrist is not planned: it keeps the airbrush level by itself. -->
+  <group name="arm"><chain base_link="base" tip_link="airbrush"/></group>
   <group name="table"><joint name="table_rotation"/></group>
   <group name="painter"><group name="arm"/><group name="table"/></group>
+  <!-- Zero position the ESP32 drives to. Measured with a level: upper arm 46 degrees above horizontal, leaning toward the table; forearm 25 degrees below horizontal. -->
+  <group_state name="operator_reference" group="painter">
+    <joint name="shoulder" value="-0.2655437824195097"/>
+    <joint name="elbow" value="-0.5682778645769934"/>
+    <joint name="table_rotation" value="0.00000000000000"/>
+  </group_state>
+  <group_state name="arm_startup" group="arm">
+    <joint name="shoulder" value="-0.2655437824195097"/>
+    <joint name="elbow" value="-0.5682778645769934"/>
+  </group_state>
+  <group_state name="arm_small_forward" group="arm">
+    <joint name="shoulder" value="-0.3004503674593963"/>
+    <joint name="elbow" value="-0.6031844496168799"/>
+  </group_state>
   <disable_collisions link1="base" link2="upper_arm" reason="Adjacent"/>
   <disable_collisions link1="upper_arm" link2="forearm" reason="Adjacent"/>
-  <disable_collisions link1="forearm" link2="brush_holder" reason="Adjacent"/>
+  <disable_collisions link1="forearm" link2="airbrush" reason="Adjacent"/>
   <disable_collisions link1="base" link2="turntable" reason="Adjacent"/>
 </robot>

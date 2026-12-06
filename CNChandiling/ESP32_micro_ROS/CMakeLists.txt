@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+set(IDF_TARGET esp32s3 CACHE STRING "CNCpainter target")
+set(BUILD_WLAN_INTERFACE OFF CACHE BOOL "Disable the unused micro-ROS WLAN interface")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(cnc_painter_microros)

@@ -1,0 +1,39 @@
+19:27:35.592 Checking for MoveIt, RViz and the ROS controllers...
+19:27:35.597 Checking ROS environment at C:\Users\dani\cnc-painter\.pixi\envs\default
+19:27:38.910 MoveIt is ready
+19:27:47.122 ROS domain 18
+19:27:47.155 Starting the ESP32 bridge via micro-ROS on COM9
+19:27:50.167 [INFO] [launch]: All log files can be found below C:\Users\dani\.ros\log\2026-12-03-19-27-50-127891-DESKTOP-UEUB61U-5160
+19:27:50.171 [INFO] [launch]: Default logging verbosity is set to INFO
+19:27:50.331 [INFO] [MicroXRCEAgent.exe-1]: process started with pid [5460]
+19:27:50.335 [INFO] [python.exe-2]: process started with pid [11728]
+19:27:50.338 [INFO] [python.exe-3]: process started with pid [18232]
+19:27:50.340 [MicroXRCEAgent.exe-1] [1796318870.321979] info     | UDPv4AgentWindows.cpp | eprosima::uxr::UDPv4Agent::init | running...                     | port: 8888
+19:27:50.343 [MicroXRCEAgent.exe-1] [1796318870.322911] info     | Root.cpp           | eprosima::uxr::Root::set_verbose_level | logger setup                   | verbose_level: 4
+19:27:50.515 [python.exe-2] micro-ROS USB on COM9, local Agent port 8888
+19:27:50.940 [MicroXRCEAgent.exe-1] [1796318870.940812] info     | Root.cpp           | eprosima::uxr::Root::create_client | create                         | client_key: 0x5851F42D, session_id: 0x81
+19:27:50.944 [MicroXRCEAgent.exe-1] [1796318870.940889] info     | SessionManager.hpp | eprosima::uxr::SessionManager<class eprosima::uxr::IPv4EndPoint>::establish_session | session established            | client_key: 0x5851F42D, address: 127.0.0.1:48327
+19:27:51.004 [MicroXRCEAgent.exe-1] [1796318871.004041] info     | ProxyClient.cpp    | eprosima::uxr::ProxyClient::create_participant | participant created            | client_key: 0x5851F42D, participant_id: 0x000(1)
+19:27:51.007 [MicroXRCEAgent.exe-1] [1796318871.006583] info     | ProxyClient.cpp    | eprosima::uxr::ProxyClient::create_topic | topic created                  | client_key: 0x5851F42D, topic_id: 0x000(2), participant_id: 0x000(1)
+19:27:51.020 [MicroXRCEAgent.exe-1] [1796318871.020435] info     | ProxyClient.cpp    | eprosima::uxr::ProxyClient::create_publisher | publisher created              | client_key: 0x5851F42D, publisher_id: 0x000(3), participant_id: 0x000(1)
+19:27:51.046 [MicroXRCEAgent.exe-1] [1796318871.046646] info     | ProxyClient.cpp    | eprosima::uxr::ProxyClient::create_datawriter | datawriter created             | client_key: 0x5851F42D, datawriter_id: 0x000(5), publisher_id: 0x000(3)
+19:27:51.062 [MicroXRCEAgent.exe-1] [1796318871.061698] info     | ProxyClient.cpp    | eprosima::uxr::ProxyClient::create_topic | topic created                  | client_key: 0x5851F42D, topic_id: 0x001(2), participant_id: 0x000(1)
+19:27:51.088 [MicroXRCEAgent.exe-1] [1796318871.087999] info     | ProxyClient.cpp    | eprosima::uxr::ProxyClient::create_subscriber | subscriber created             | client_key: 0x5851F42D, subscriber_id: 0x000(4), participant_id: 0x000(1)
+19:27:51.112 [MicroXRCEAgent.exe-1] [1796318871.112473] info     | ProxyClient.cpp    | eprosima::uxr::ProxyClient::create_datareader | datareader created             | client_key: 0x5851F42D, datareader_id: 0x000(6), subscriber_id: 0x000(4)
+19:28:48.541 [python.exe-2] Traceback (most recent call last):
+19:28:48.552 [python.exe-2]   File "C:\Projects\CNCpainter\CNChandiling\MoveIt_to_ESP32_CompatLayer\micro_ros_usb.py", line 85, in <module>
+19:28:48.560 [python.exe-2]     relay(options.device, options.agent_port)
+19:28:48.565 [python.exe-2]     ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+19:28:48.573 [python.exe-2]   File "C:\Projects\CNCpainter\CNChandiling\MoveIt_to_ESP32_CompatLayer\micro_ros_usb.py", line 64, in relay
+19:28:48.578 [python.exe-2]     chunk = cable.read(max(1, min(cable.in_waiting, 4096)))
+19:28:48.581 [python.exe-2]                                   ^^^^^^^^^^^^^^^^
+19:28:48.585 [python.exe-2]   File "C:\Users\dani\cnc-painter\.pixi\envs\default\Lib\site-packages\serial\serialwin32.py", line 259, in in_waiting
+19:28:48.589 [python.exe-2]     raise SerialException("ClearCommError failed ({!r})".format(ctypes.WinError()))
+19:28:48.593 [python.exe-2] serial.serialutil.SerialException: ClearCommError failed (PermissionError(13, 'The device does not recognize the command.', None, 22))
+19:28:48.596 [ERROR] [python.exe-2]: process has died [pid 11728, exit code 1, cmd 'C:\Users\dani\cnc-painter\.pixi\envs\default\python.exe C:\Projects\CNCpainter\CNChandiling\MoveIt_to_ESP32_CompatLayer\micro_ros_usb.py COM9'].
+19:28:48.601 [WARNING] [python.exe-3]: 'SIGINT' sent to process[python.exe-3] not supported on Windows, escalating to 'SIGTERM'
+19:28:48.606 [INFO] [python.exe-3]: sending signal 'SIGTERM' to process[python.exe-3]
+19:28:48.610 [WARNING] [MicroXRCEAgent.exe-1]: 'SIGINT' sent to process[MicroXRCEAgent.exe-1] not supported on Windows, escalating to 'SIGTERM'
+19:28:48.613 [INFO] [MicroXRCEAgent.exe-1]: sending signal 'SIGTERM' to process[MicroXRCEAgent.exe-1]
+19:28:48.615 [ERROR] [MicroXRCEAgent.exe-1]: process has died [pid 5460, exit code 1, cmd 'D:\CNCpainterTools\agent-242\bin\MicroXRCEAgent.exe udp4 --port 8888'].
+19:28:48.624 [ERROR] [python.exe-3]: process has died [pid 18232, exit code 1, cmd 'C:\Users\dani\cnc-painter\.pixi\envs\default\python.exe C:\Projects\CNCpainter\CNChandiling\MoveIt_to_ESP32_CompatLayer\bridge.py --ros-args -p transport:=microros -p reference_pose:=[-0.2655437824195097, -0.5682778645769934, 0.0, 0.0] -p serial_port:=COM9'].

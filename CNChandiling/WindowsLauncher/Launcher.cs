@@ -163,21 +163,62 @@ internal sealed class PainterRuntime
             throw new InvalidOperationException("Pyserial is unavailable in the MoveIt environment.");
     }
 
-    public ProcessStartInfo Session(string port)
+    public ProcessStartInfo Session(string port, bool useMicroRos)
     {
         var script = Path.Combine(launcher, "painter_session.py");
-        log("ROS domain " + rosDomain);
+        log("ROS domain " + (useMicroRos ? "18" : rosDomain));
+        if (useMicroRos)
+            return SessionEnvironment(Python("-B", script, "bridge_microros", port), true);
         return SessionEnvironment(port == null ? Python("-B", script, "simulate") : Python("-B", script, "hardware", port));
     }
 
-    public int ReferenceZero()
+    /// MoveIt and RViz on their own: beside a running micro-ROS bridge, or as a simulation.
+    public ProcessStartInfo MoveItSession(bool besideBridge)
     {
-        return Run(SessionEnvironment(Python("-B", Path.Combine(launcher, "painter_session.py"), "reference")), 15000);
+        var script = Path.Combine(launcher, "painter_session.py");
+        return besideBridge ? SessionEnvironment(Python("-B", script, "moveit_microros"), true)
+            : SessionEnvironment(Python("-B", script, "simulate"));
     }
 
-    private ProcessStartInfo SessionEnvironment(ProcessStartInfo info)
+    public PulseClient OpenPulseClient(string mode = "pulse_microros")
     {
-        info.EnvironmentVariables["ROS_DOMAIN_ID"] = rosDomain;
+        var info = SessionEnvironment(Python("-B", Path.Combine(launcher, "painter_session.py"), mode), true);
+        info.RedirectStandardInput = true;
+        return new PulseClient(info, log);
+    }
+
+    /// The cylinder painting job. It is told "go" and "stop" on its standard input.
+    public ProcessStartInfo PaintCylinder(int diameterMm, int heightMm)
+    {
+        var info = SessionEnvironment(Python("-B", Path.Combine(launcher, "painter_session.py"), "paint_cylinder",
+            diameterMm.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            heightMm.ToString(System.Globalization.CultureInfo.InvariantCulture)), true);
+        info.RedirectStandardInput = true;
+        return info;
+    }
+
+    public int Turntable(bool start, bool useMicroRos)
+    {
+        return Run(SessionEnvironment(Python("-B", Path.Combine(launcher, "painter_session.py"),
+            start ? "turntable_start" : "turntable_stop"), useMicroRos), 30000);
+    }
+
+    public string ReferenceZero(bool useMicroRos)
+    {
+        const string prefix = "Go to zero: ";
+        string message = null;
+        int code = Run(SessionEnvironment(Python("-B", Path.Combine(launcher, "painter_session.py"), "reference"), useMicroRos),
+            45000, line => {
+                log(line);
+                if (line != null && line.StartsWith(prefix, StringComparison.Ordinal))
+                    message = line.Substring(prefix.Length);
+            });
+        return message ?? (code == -1 ? "Go to zero timed out." : "Go to zero returned no result. See the session log.");
+    }
+
+    private ProcessStartInfo SessionEnvironment(ProcessStartInfo info, bool useMicroRos = false)
+    {
+        info.EnvironmentVariables["ROS_DOMAIN_ID"] = useMicroRos ? "18" : rosDomain;
         info.EnvironmentVariables["ROS_LOCALHOST_ONLY"] = "1";
         return info;
     }
@@ -233,9 +274,9 @@ internal sealed class PainterRuntime
             + new string('\\', 2 * (value.Length - value.TrimEnd('\\').Length)) + "\"";
     }
 
-    private int Run(ProcessStartInfo info, int timeout)
+    private int Run(ProcessStartInfo info, int timeout, Action<string> output = null)
     {
-        using (var child = new ChildProcess(info, log))
+        using (var child = new ChildProcess(info, output ?? log))
         {
             if (!child.Process.WaitForExit(timeout))
             {
@@ -259,12 +300,24 @@ internal sealed class PainterWindow : Form
 {
     private readonly PainterRuntime runtime;
     private readonly CheckBox bridgeSwitch = new CheckBox();
+    private readonly CheckBox microRos = new CheckBox { Text = "micro-ROS (USB)", AutoSize = true, Checked = true };
     private readonly ComboBox ports = new ComboBox();
     private readonly Button refresh = new Button();
     private readonly Button reference = new Button();
+    private readonly Button moveItButton = new Button();
+    private readonly Button turntable = new Button();
+    private bool turntableOn;
+    private readonly Button wristLevel = new Button();
+    private readonly Button paint = new Button();
+    private readonly Button pulseFinder = new Button();
     private readonly Label status = new Label();
     private readonly TextBox output = new TextBox();
+    private readonly string logFile;
     private ChildProcess session;
+    private PulseClient commands;
+    private ChildProcess painting;
+    private ChildProcess moveIt;
+    private bool moveItBesideBridge;
     private bool hardware;
     private bool busy;
     private bool updatingSwitch;
@@ -273,9 +326,19 @@ internal sealed class PainterWindow : Form
     {
         Text = "RobotPainterCNC";
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(750, 465);
-        MinimumSize = new Size(680, 385);
+        Size = new Size(960, 465);
+        MinimumSize = new Size(900, 385);
         Font = new Font("Segoe UI", 10);
+        logFile = Path.Combine(root, "RobotPainterCNC.log");
+        try
+        {
+            // Keep the last session's log: a problem is often reported after a restart.
+            if (File.Exists(logFile))
+                File.Copy(logFile, Path.Combine(root, "RobotPainterCNC.previous.log"), true);
+            File.WriteAllText(logFile, "");
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
         runtime = new PainterRuntime(root, Log);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), RowCount = 4, ColumnCount = 1 };
@@ -300,10 +363,14 @@ internal sealed class PainterWindow : Form
         refresh.Text = "Refresh";
         refresh.Size = new Size(78, 34);
         refresh.Click += (sender, args) => RefreshPorts();
-        reference.Text = "Reference zero";
+        reference.Text = "Go to zero";
         reference.Size = new Size(122, 34);
         reference.Click += async (sender, args) => await ReferenceZero();
-        controls.Controls.AddRange(new Control[] { bridgeSwitch, label, ports, refresh, reference });
+        moveItButton.Size = new Size(122, 34);
+        moveItButton.Click += (sender, args) => ToggleMoveIt();
+        controls.Controls.AddRange(new Control[] { bridgeSwitch, label, ports, refresh, reference, moveItButton });
+        microRos.CheckedChanged += (sender, args) => UpdateControls();
+        microRos.Margin = new Padding(3, 10, 3, 3);
         status.AutoSize = true;
         status.Margin = new Padding(3, 10, 3, 3);
         var caption = new Label { Text = "Session log", AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
@@ -313,11 +380,53 @@ internal sealed class PainterWindow : Form
         output.ReadOnly = true;
         output.Font = new Font("Consolas", 9);
         layout.Controls.Add(controls, 0, 0);
-        layout.Controls.Add(status, 0, 1);
+        turntable.AutoSize = true;
+        turntable.Click += async (sender, args) => await ToggleTurntable();
+        pulseFinder.Text = "Find zero pulse";
+        pulseFinder.AutoSize = true;
+        pulseFinder.Click += (sender, args) => {
+            using (var client = runtime.OpenPulseClient())
+            using (var dialog = new PulseFinderDialog(
+                (servo, pulseUs, durationMs) => Task.Run(() => client.Send(servo, pulseUs, durationMs))))
+                dialog.ShowDialog(this);
+            status.Text = "The pulse test released the servos. Use Go to zero before moving the arm.";
+        };
+        wristLevel.Text = "Level wrist";
+        wristLevel.AutoSize = true;
+        wristLevel.Click += (sender, args) => {
+            using (var client = runtime.OpenPulseClient("trim_microros"))
+            using (var dialog = new WristLevelDialog(word => Task.Run(() => client.SendLine(word))))
+                dialog.ShowDialog(this);
+        };
+        // The painting jobs. Insert STL is a placeholder until it is implemented.
+        var paintMenu = new ContextMenuStrip();
+        paintMenu.Items.Add("Insert STL");
+        paintMenu.Items.Add("Cylinder example").Click += (sender, args) => StartCylinder();
+        paint.AutoSize = true;
+        paint.Click += (sender, args) => {
+            if (painting != null)
+                StopPainting("stop");
+            else
+                paintMenu.Show(paint, new Point(0, paint.Height));
+        };
+        var statusRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 6 };
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        statusRow.Controls.Add(microRos, 0, 0);
+        statusRow.Controls.Add(status, 1, 0);
+        statusRow.Controls.Add(pulseFinder, 2, 0);
+        statusRow.Controls.Add(wristLevel, 3, 0);
+        statusRow.Controls.Add(turntable, 4, 0);
+        statusRow.Controls.Add(paint, 5, 0);
+        layout.Controls.Add(statusRow, 0, 1);
         layout.Controls.Add(caption, 0, 2);
         layout.Controls.Add(output, 0, 3);
         Controls.Add(layout);
-        FormClosed += (sender, args) => StopSession();
+        FormClosed += (sender, args) => { StopMoveIt(); StopSession(); };
         Shown += async (sender, args) => {
             RefreshPorts();
             await Initialize();
@@ -335,6 +444,9 @@ internal sealed class PainterWindow : Form
             catch (InvalidOperationException) { }
             return;
         }
+        try { File.AppendAllText(logFile, DateTime.Now.ToString("HH:mm:ss.fff ") + line + Environment.NewLine); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
         if (output.TextLength > 100000)
             output.Text = output.Text.Substring(output.TextLength - 75000);
         output.AppendText(line + Environment.NewLine);
@@ -384,10 +496,19 @@ internal sealed class PainterWindow : Form
         updatingSwitch = true;
         bridgeSwitch.Checked = hardware;
         bridgeSwitch.Text = hardware ? "ESP32 bridge ON" : "ESP32 bridge OFF";
-        bridgeSwitch.Enabled = !busy && session != null && (hardware || SelectedPort != null);
+        bridgeSwitch.Enabled = !busy && (hardware || SelectedPort != null);
+        moveItButton.Text = moveIt != null ? "Stop MoveIt" : "Start MoveIt";
+        // The legacy serial session starts MoveIt together with its bridge.
+        moveItButton.Enabled = !busy && (moveIt != null || !hardware || microRos.Checked);
+        microRos.Enabled = !busy && !hardware;
         ports.Enabled = !busy && !hardware;
-        refresh.Enabled = !busy && !hardware;
+        refresh.Enabled = ports.Enabled;
         reference.Enabled = !busy && hardware && session != null;
+        wristLevel.Enabled = reference.Enabled && microRos.Checked;
+        turntable.Enabled = reference.Enabled;
+        turntable.Text = turntableOn ? "Stop turntable" : "Turntable 3 RPM";
+        paint.Text = painting != null ? "Stop painting" : "Paint \u25be";
+        pulseFinder.Enabled = reference.Enabled && microRos.Checked;
         updatingSwitch = false;
     }
 
@@ -399,8 +520,7 @@ internal sealed class PainterWindow : Form
         try
         {
             await Task.Run(() => { runtime.CheckWorkspace(); runtime.EnsureMoveIt(); });
-            if (!IsDisposed)
-                StartSession(null);
+            status.Text = "Ready. Switch the ESP32 bridge on, or start MoveIt alone for a simulation.";
         }
         catch (Exception error)
         {
@@ -419,6 +539,7 @@ internal sealed class PainterWindow : Form
     {
         if (busy || enable == hardware)
             return;
+        bool useMicroRos = enable && microRos.Checked;
         string port = enable ? SelectedPort : null;
         if (enable && port == null)
         {
@@ -426,24 +547,31 @@ internal sealed class PainterWindow : Form
             return;
         }
         busy = true;
-        status.Text = enable ? "Preparing the ESP32 bridge on " + port + "..." : "Returning to simulation...";
+        status.Text = enable ? "Preparing the ESP32 bridge…" : "Stopping the ESP32 bridge…";
         UpdateControls();
         try
         {
             if (enable)
                 await Task.Run(() => runtime.EnsureSerial());
-            if (!IsDisposed)
-                StartSession(port);
+            if (IsDisposed)
+                return;
+            // MoveIt belongs to one mode: a simulation cannot stay beside the bridge, or the other way round.
+            StopMoveIt();
+            if (enable)
+            {
+                StartSession(port, useMicroRos);
+            }
+            else
+            {
+                StopSession();
+                status.Text = "ESP32 bridge off.";
+                Log("Stopped the ESP32 bridge");
+            }
         }
         catch (Exception error)
         {
             status.Text = error.Message;
             Log(error.ToString());
-            if (!IsDisposed && session == null && enable)
-            {
-                try { StartSession(null); }
-                catch (Exception fallback) { Log(fallback.ToString()); }
-            }
         }
         finally
         {
@@ -453,15 +581,21 @@ internal sealed class PainterWindow : Form
         }
     }
 
-    private void StartSession(string port)
+    private void StartSession(string port, bool useMicroRos = false)
     {
         StopSession();
-        var child = new ChildProcess(runtime.Session(port), Log);
+        var child = new ChildProcess(runtime.Session(port, useMicroRos), Log);
         session = child;
-        hardware = port != null;
-        status.Text = hardware ? "Hardware mode on " + port + ". Reference the ESP32 before executing a plan."
-            : "Simulation mode. Plan & Execute runs without an ESP32.";
-        Log(hardware ? "Starting MoveIt and the ESP32 bridge on " + port : "Starting MoveIt and RViz in simulation");
+        hardware = true;
+        if (useMicroRos)
+        {
+            try { commands = runtime.OpenPulseClient("trigger_microros"); }
+            catch (Exception error) { Log(error.ToString()); }
+        }
+        string connection = useMicroRos ? "micro-ROS on " + port : port;
+        status.Text = useMicroRos ? connection + ". Use Go to zero, then Start MoveIt."
+            : connection + " hardware mode. Use Go to zero before executing a plan.";
+        Log(useMicroRos ? "Starting the ESP32 bridge via " + connection : "Starting MoveIt and the ESP32 bridge via " + connection);
         child.Process.Exited += (sender, args) => {
             if (IsDisposed || !IsHandleCreated)
                 return;
@@ -472,7 +606,9 @@ internal sealed class PainterWindow : Form
                         return;
                     int code = child.Process.ExitCode;
                     StopSession();
-                    status.Text = "MoveIt session ended (exit " + code + ").";
+                    if (moveItBesideBridge)
+                        StopMoveIt();
+                    status.Text = "ESP32 bridge ended (exit " + code + "). See the session log.";
                     UpdateControls();
                 }));
             }
@@ -486,24 +622,222 @@ internal sealed class PainterWindow : Form
         var previous = session;
         session = null;
         hardware = false;
+        // Without the bridge the ESP32 stops the turntable by itself after a few seconds.
+        turntableOn = false;
+        StopPainting(null);
+        if (commands != null)
+            commands.Dispose();
+        commands = null;
         if (previous != null)
             previous.Dispose();
     }
 
+    private void ToggleMoveIt()
+    {
+        if (moveIt != null)
+        {
+            StopMoveIt();
+            status.Text = "MoveIt stopped.";
+            Log("Stopped MoveIt");
+            UpdateControls();
+            return;
+        }
+        try
+        {
+            bool besideBridge = hardware;
+            var child = new ChildProcess(runtime.MoveItSession(besideBridge), Log);
+            moveIt = child;
+            moveItBesideBridge = besideBridge;
+            status.Text = besideBridge ? "MoveIt is starting beside the ESP32 bridge. Use Go to zero before executing a plan."
+                : "MoveIt is starting in simulation. Plan & Execute runs without an ESP32.";
+            Log(besideBridge ? "Starting MoveIt and RViz beside the ESP32 bridge" : "Starting MoveIt and RViz in simulation");
+            child.Process.Exited += (sender, args) => {
+                if (IsDisposed || !IsHandleCreated)
+                    return;
+                try
+                {
+                    BeginInvoke(new Action(() => {
+                        if (moveIt != child)
+                            return;
+                        int code = child.Process.ExitCode;
+                        StopMoveIt();
+                        status.Text = "MoveIt ended (exit " + code + "). See the session log.";
+                        UpdateControls();
+                    }));
+                }
+                catch (InvalidOperationException) { }
+            };
+            child.Process.EnableRaisingEvents = true;
+        }
+        catch (Exception error)
+        {
+            status.Text = error.Message;
+            Log(error.ToString());
+        }
+        UpdateControls();
+    }
+
+    private void StopMoveIt()
+    {
+        var previous = moveIt;
+        moveIt = null;
+        if (previous != null)
+            previous.Dispose();
+    }
+
+    private void StartCylinder()
+    {
+        if (!hardware || moveIt == null || !moveItBesideBridge)
+        {
+            status.Text = "Painting needs the ESP32 bridge and MoveIt: switch the bridge on, use Go to zero, then Start MoveIt.";
+            return;
+        }
+        int diameter, height;
+        using (var dialog = new CylinderDialog())
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+            diameter = dialog.DiameterMm;
+            height = dialog.HeightMm;
+        }
+        try
+        {
+            ChildProcess child = null;
+            child = new ChildProcess(runtime.PaintCylinder(diameter, height), line => PaintOutput(child, line));
+            painting = child;
+            status.Text = "Preparing to paint a " + diameter + " \u00d7 " + height + " mm cylinder\u2026";
+            Log("Cylinder example: diameter " + diameter + " mm, height " + height + " mm");
+        }
+        catch (Exception error)
+        {
+            status.Text = error.Message;
+            Log(error.ToString());
+        }
+        UpdateControls();
+    }
+
+    /// A line from the painting job, or null when it has ended. Called on a worker thread.
+    private void PaintOutput(ChildProcess child, string line)
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        try
+        {
+            BeginInvoke(new Action(() => {
+                if (child == null || painting != child)
+                    return;
+                if (line == null)
+                {
+                    if (child.Process.HasExited)
+                        StopPainting(null);
+                    UpdateControls();
+                }
+                else if (line.StartsWith("PAINT_READY ", StringComparison.Ordinal))
+                {
+                    string text = line.Substring("PAINT_READY ".Length);
+                    Log(text);
+                    status.Text = "Waiting for the cylinder to be placed.";
+                    bool go = MessageBox.Show(this, text + "\r\n\r\nPress OK when the cylinder is in place and the airbrush is ready.",
+                        "Cylinder example", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK;
+                    if (painting != child)
+                        return;
+                    if (go)
+                    {
+                        child.Process.StandardInput.WriteLine("go");
+                        status.Text = "Painting the cylinder. The Paint button stops it.";
+                    }
+                    else
+                        StopPainting("stop");
+                }
+                else if (line.StartsWith("PAINT_DONE ", StringComparison.Ordinal) || line.StartsWith("PAINT_FAILED ", StringComparison.Ordinal))
+                {
+                    string text = line.Substring(line.IndexOf(' ') + 1);
+                    Log(text);
+                    status.Text = text;
+                }
+                else
+                    Log(line);
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    /// Ends the painting job. With a word, the job is asked to stop tidily and ends by itself.
+    private void StopPainting(string word)
+    {
+        var job = painting;
+        if (job == null)
+            return;
+        if (word != null && !job.Process.HasExited)
+        {
+            try
+            {
+                job.Process.StandardInput.WriteLine(word);
+                status.Text = "Stopping the painting\u2026";
+                return;
+            }
+            catch (IOException) { }
+            catch (InvalidOperationException) { }
+        }
+        painting = null;
+        job.Dispose();
+        if (!IsDisposed)
+            UpdateControls();
+    }
+
+    private async Task ToggleTurntable()
+    {
+        bool start = !turntableOn;
+        busy = true;
+        status.Text = start ? "Starting the turntable…" : "Stopping the turntable…";
+        UpdateControls();
+        try
+        {
+            bool useMicroRos = microRos.Checked;
+            var client = commands;
+            if (client != null)
+            {
+                // Throws with the bridge's reason when the command is refused.
+                await Task.Run(() => client.SendLine(start ? "turntable_start" : "turntable_stop"));
+                turntableOn = start;
+                if (hardware)
+                    status.Text = start ? "Turntable turning clockwise at 3 RPM." : "Turntable stopped.";
+                return;
+            }
+            int code = await Task.Run(() => runtime.Turntable(start, useMicroRos));
+            if (code == 0)
+                turntableOn = start;
+            if (hardware)
+                status.Text = code != 0 ? "The turntable command failed. See the session log."
+                    : start ? "Turntable turning clockwise at 3 RPM." : "Turntable stopped.";
+        }
+        catch (Exception error)
+        {
+            status.Text = error.Message;
+            Log(error.ToString());
+        }
+        finally
+        {
+            busy = false;
+            if (!IsDisposed)
+                UpdateControls();
+        }
+    }
+
     private async Task ReferenceZero()
     {
-        if (MessageBox.Show(this, "For the first reference after an ESP32 reset, align the machine to its calibrated zero. " +
-            "The servos can move when PWM starts. Continue?", "Reference ESP32",
-            MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK)
+        if (MessageBox.Show(this, "The arm will drive to its zero position. After an ESP32 restart the servos get there at full speed, " +
+            "so keep clear of the arm. The wrist and table count from where they are now.", "Go to zero",
+            MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
             return;
         busy = true;
         UpdateControls();
         try
         {
-            int code = await Task.Run(() => runtime.ReferenceZero());
+            bool useMicroRos = microRos.Checked;
+            string message = await Task.Run(() => runtime.ReferenceZero(useMicroRos));
             if (hardware)
-                status.Text = code == 0 ? "Hardware mode. See the session log for the ESP32 reference result."
-                    : "Reference request failed. See the session log.";
+                status.Text = message;
         }
         catch (Exception error)
         {
@@ -525,6 +859,166 @@ internal sealed class PainterWindow : Form
         private readonly string caption;
         public PortOption(string name, string caption) { Name = name; this.caption = caption; }
         public override string ToString() { return caption; }
+    }
+}
+
+/// Asks for the size of the cylinder to paint.
+internal sealed class CylinderDialog : Form
+{
+    private readonly NumericUpDown diameter = new NumericUpDown { Minimum = 5, Maximum = 240, Value = 60, Width = 90 };
+    private readonly NumericUpDown height = new NumericUpDown { Minimum = 5, Maximum = 300, Value = 100, Width = 90 };
+
+    public int DiameterMm { get { return (int)diameter.Value; } }
+    public int HeightMm { get { return (int)height.Value; } }
+
+    public CylinderDialog()
+    {
+        Text = "Cylinder example";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.CenterParent;
+        ClientSize = new Size(470, 250);
+        Font = new Font("Segoe UI", 10);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14), RowCount = 4, ColumnCount = 2 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var text = new Label {
+            Dock = DockStyle.Fill,
+            Text = "Paints the side of a cylinder standing on the centre of the turntable. The table turns it " +
+                "while the airbrush moves down its side, 40 mm away.\r\n\r\n" +
+                "The arm moves to the start first. Put the cylinder on the turntable only when you are asked to."
+        };
+        layout.Controls.Add(text, 0, 0);
+        layout.SetColumnSpan(text, 2);
+        layout.Controls.Add(new Label { Text = "Diameter (mm)", AutoSize = true, Margin = new Padding(3, 6, 12, 3) }, 0, 1);
+        layout.Controls.Add(diameter, 1, 1);
+        layout.Controls.Add(new Label { Text = "Height (mm)", AutoSize = true, Margin = new Padding(3, 6, 12, 3) }, 0, 2);
+        layout.Controls.Add(height, 1, 2);
+        var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Size = new Size(96, 34) };
+        var start = new Button { Text = "Start", DialogResult = DialogResult.OK, Size = new Size(96, 34) };
+        buttons.Controls.Add(cancel);
+        buttons.Controls.Add(start);
+        layout.Controls.Add(buttons, 0, 3);
+        layout.SetColumnSpan(buttons, 2);
+        Controls.Add(layout);
+        AcceptButton = start;
+        CancelButton = cancel;
+    }
+}
+
+/// Turns the wrist in small amounts until the airbrush is level, and saves that level.
+internal sealed class WristLevelDialog : Form
+{
+    public WristLevelDialog(Func<string, Task<string>> send)
+    {
+        Text = "Level the wrist";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.CenterParent;
+        ClientSize = new Size(540, 330);
+        Font = new Font("Segoe UI", 10);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14), RowCount = 4, ColumnCount = 1 };
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.Controls.Add(new Label {
+            Dock = DockStyle.Fill,
+            Text = "Turn the wrist until the flat sides of its axis stand vertical, then confirm. " +
+                "This works in any arm position. From then on the wrist keeps the airbrush at that angle " +
+                "while the arm moves, and returns to it after the next power-up.\r\n\r\n" +
+                "If the airbrush tips further instead of staying level when the arm moves, " +
+                "use Reverse and level it again.\r\n\r\n" +
+                "The first click takes a few seconds."
+        }, 0, 0);
+        var turns = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
+        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
+        var note = new Label { AutoSize = true, Margin = new Padding(3, 8, 3, 0), Text = " " };
+        Action<Button, string> bind = (button, word) => {
+            button.Click += async (sender, args) => {
+                turns.Enabled = actions.Enabled = false;
+                try
+                {
+                    note.Text = await send(word);
+                }
+                catch (Exception error)
+                {
+                    note.Text = error.Message;
+                }
+                if (!IsDisposed)
+                    turns.Enabled = actions.Enabled = true;
+            };
+        };
+        foreach (int degrees in new[] { -10, -1, 1, 10 })
+        {
+            var button = new Button { Text = (degrees > 0 ? "+" : "\u2212") + Math.Abs(degrees) + "\u00b0", Size = new Size(104, 36) };
+            bind(button, degrees.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            turns.Controls.Add(button);
+        }
+        var confirm = new Button { Text = "Confirm wrist level", Size = new Size(214, 36) };
+        bind(confirm, "confirm");
+        var reverse = new Button { Text = "Reverse", Size = new Size(104, 36) };
+        bind(reverse, "reverse");
+        actions.Controls.Add(confirm);
+        actions.Controls.Add(reverse);
+        layout.Controls.Add(turns, 0, 1);
+        layout.Controls.Add(actions, 0, 2);
+        layout.Controls.Add(note, 0, 3);
+        Controls.Add(layout);
+    }
+}
+
+/// One ROS client process that stays open for every burst of the pulse finder.
+internal sealed class PulseClient : IDisposable
+{
+    private readonly System.Collections.Concurrent.BlockingCollection<string> replies =
+        new System.Collections.Concurrent.BlockingCollection<string>();
+    private readonly ChildProcess child;
+
+    public PulseClient(ProcessStartInfo info, Action<string> log)
+    {
+        child = new ChildProcess(info, line => {
+            if (line == null)
+                replies.Add("PULSE_ERR The pulse helper stopped. Close this window and open it again.");
+            else if (line.StartsWith("PULSE_", StringComparison.Ordinal))
+                replies.Add(line);
+            else
+                log(line);
+        });
+    }
+
+    public void Send(int servo, int pulseUs, int durationMs)
+    {
+        SendLine(servo + " " + pulseUs + " " + durationMs);
+    }
+
+    /// Sends one request and returns the bridge's answer, or throws with its reason.
+    public string SendLine(string line)
+    {
+        string reply;
+        if (child.Process.HasExited)
+            throw new InvalidOperationException("The helper stopped. Close this window and open it again.");
+        while (replies.TryTake(out reply)) { }
+        child.Process.StandardInput.WriteLine(line);
+        if (!replies.TryTake(out reply, 30000))
+            throw new InvalidOperationException("The command was not confirmed. See the session log.");
+        if (!reply.StartsWith("PULSE_OK", StringComparison.Ordinal))
+            throw new InvalidOperationException(reply.Substring("PULSE_ERR".Length).Trim());
+        return reply.Substring("PULSE_OK".Length).Trim();
+    }
+
+    public void Dispose()
+    {
+        child.Dispose();
     }
 }
 

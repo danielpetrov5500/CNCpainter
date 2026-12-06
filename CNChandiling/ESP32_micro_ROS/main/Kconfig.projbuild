@@ -1,0 +1,7 @@
+menu "CNCpainter"
+    config PAINTER_ENABLE_TURNTABLE
+        bool "Enable turntable on GPIO35–37"
+        default n
+        help
+            Enable only after verifying these pins are free on the installed module.
+endmenu

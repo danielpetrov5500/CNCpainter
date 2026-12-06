@@ -1,5 +1,8 @@
 """ESP32-S3 motor controller. Joint positions on the serial link are degrees."""
 
+# Increase this release number when distributing an automatic controller update.
+FIRMWARE_VERSION = 1
+
 # Change each switch independently after checking positive motion on the machine.
 REVERSE_Y35ST26_TURNTABLE = False
 REVERSE_MG996R_LEFT_BASE = False
@@ -7,11 +10,12 @@ REVERSE_MG996R_RIGHT_BASE = False
 REVERSE_MG996R_ELBOW = False
 REVERSE_28BYJ_48_WRIST = False
 
-# Starting values. Measure the pulse at the URDF zero and the pulse change per
+# Leave each zero as None until measured with the linkage uncoupled.
+# Measure the pulse at the operator-set launch pose and the pulse change per
 # output degree for each positional servo. Include any external gearing.
-MG996R_LEFT_BASE_ZERO_US = 1500
-MG996R_RIGHT_BASE_ZERO_US = 1500
-MG996R_ELBOW_ZERO_US = 1500
+MG996R_LEFT_BASE_ZERO_US = None
+MG996R_RIGHT_BASE_ZERO_US = None
+MG996R_ELBOW_ZERO_US = None
 MG996R_LEFT_BASE_US_PER_DEGREE = 10.0
 MG996R_RIGHT_BASE_US_PER_DEGREE = 10.0
 MG996R_ELBOW_US_PER_DEGREE = 10.0
@@ -22,8 +26,10 @@ Y35ST26_TURNTABLE_STEPS_PER_REV = 200
 WRIST_28BYJ_48_HALF_STEPS_PER_REV = 4096
 
 # Order shared with the bridge: shoulder, elbow, wrist, table_rotation.
-# Set the first three ranges from the actual machine's travel and hose clearance.
-JOINT_LIMITS_DEG = ((-30, 30), (-30, 30), (-30, 30), (-3600, 3600))
+# Shoulder and elbow zero are the rear stops. Negative angles move forward.
+# Match the shoulder and elbow travel in painter.urdf. Verify forward travel
+# and wrist travel on the machine, including hose clearance.
+JOINT_LIMITS_DEG = ((-30, 0), (-30, 0), (-30, 30), (-3600, 3600))
 MAX_SPEED_DEG_PER_SECOND = 20.0
 MAX_SEGMENT_MS = 100
 
@@ -40,21 +46,24 @@ class PositionalServo:
     def __init__(self, gpio, reverse, zero_us, us_per_degree):
         self.gpio = gpio
         self.sign = direction_sign(reverse)
+        self.pwm = None
         self.zero_us = zero_us
         self.us_per_degree = us_per_degree
 
     def pulse_us(self, degrees):
+        if self.zero_us is None:
+            raise ValueError("servo_zero_unset_gpio%d" % self.gpio)
         pulse = round(self.zero_us + self.sign * degrees * self.us_per_degree)
         low, high = SERVO_PULSE_LIMITS_US
         if not low <= pulse <= high:
             raise ValueError("servo_pulse_out_of_range")
         return pulse
 
-    def start(self):
-        self.pwm = PWM(Pin(self.gpio), freq=50, duty_ns=self.pulse_us(0) * 1000)
-
     def set_angle(self, degrees):
-        self.pwm.duty_ns(self.pulse_us(degrees) * 1000)
+        pulse = self.pulse_us(degrees)
+        if self.pwm is None:
+            self.pwm = PWM(Pin(self.gpio), freq=50, duty_u16=0)
+        self.pwm.duty_ns(pulse * 1000)
 
 
 class TurntableStepper:
@@ -116,10 +125,6 @@ class PainterMotors:
     def reference_zero(self):
         if self.referenced:
             raise ValueError("already_referenced")
-        self.check_target(self.position)
-        self.mg996r_left_base.start()
-        self.mg996r_right_base.start()
-        self.mg996r_elbow.start()
         self.referenced = True
 
     def check_target(self, target):
@@ -129,9 +134,11 @@ class PainterMotors:
             if not low <= angle <= high:
                 raise ValueError("joint_angle_out_of_range")
         shoulder, elbow, _, _ = target
-        self.mg996r_left_base.pulse_us(shoulder)
-        self.mg996r_right_base.pulse_us(shoulder)
-        self.mg996r_elbow.pulse_us(elbow)
+        if shoulder != self.position[0]:
+            self.mg996r_left_base.pulse_us(shoulder)
+            self.mg996r_right_base.pulse_us(shoulder)
+        if elbow != self.position[1]:
+            self.mg996r_elbow.pulse_us(elbow)
 
     def move(self, duration_ms, target):
         self.check_target(target)
@@ -151,9 +158,11 @@ class PainterMotors:
             shoulder, elbow, wrist, table = (
                 angle + change * fraction for angle, change in zip(start, changes))
             if fraction == 1.0 or ticks_diff(now, next_servo_update) >= 0:
-                self.mg996r_left_base.set_angle(shoulder)
-                self.mg996r_right_base.set_angle(shoulder)
-                self.mg996r_elbow.set_angle(elbow)
+                if changes[0]:
+                    self.mg996r_left_base.set_angle(shoulder)
+                    self.mg996r_right_base.set_angle(shoulder)
+                if changes[1]:
+                    self.mg996r_elbow.set_angle(elbow)
                 next_servo_update = ticks_add(now, 20000)
             self.wrist_28byj_48.move_to(wrist)
             self.y35st26_turntable.move_to(table)
@@ -164,6 +173,8 @@ class PainterMotors:
 
 
 def handle_command(motors, command, arguments):
+    if command == "VERSION" and not arguments:
+        return (FIRMWARE_VERSION,)
     if command == "ZERO" and not arguments:
         motors.reference_zero()
     if not motors.referenced:

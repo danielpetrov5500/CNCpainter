@@ -7,7 +7,7 @@ controller_manager:
       type: joint_trajectory_controller/JointTrajectoryController
 painter_controller:
   ros__parameters:
-    joints: [shoulder, elbow, wrist, table_rotation]
+    joints: [shoulder, elbow, table_rotation]
     command_interfaces: [position]
     state_interfaces: [position, velocity]
     allow_partial_joints_goal: true

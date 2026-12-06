@@ -36,18 +36,39 @@
       </geometry>
     </collision>
   </link>
-  <link name="brush_holder">
+  <!-- The airbrush: 12 mm thick, 78 mm from the wrist axis to its tip. The ESP32 keeps
+       it level, pointing at the turntable, whatever the arm does. Its shape comes from
+       meshes/make_airbrush.py. -->
+  <link name="wrist_level" />
+  <link name="airbrush">
     <visual>
       <geometry>
-        <mesh filename="package://cnc_painter_description/meshes/brush_holder.stl" scale="0.001 0.001 0.001" />
+        <mesh filename="package://cnc_painter_description/meshes/airbrush.stl" scale="0.001 0.001 0.001" />
       </geometry>
+      <material name="airbrush">
+        <color rgba="0.72 0.75 0.8 1" />
+      </material>
     </visual>
+    <!-- The body, from the cut at the wrist axis to the tip 78 mm in front of it. -->
     <collision>
+      <origin xyz="0.039 0 0" rpy="0 1.5707963267948966 0" />
       <geometry>
-        <mesh filename="package://cnc_painter_description/meshes/brush_holder.stl" scale="0.001 0.001 0.001" />
+        <cylinder radius="0.006" length="0.078" />
+      </geometry>
+    </collision>
+    <!-- The air valve underneath: the lowest part, 28 mm below the top of the body. -->
+    <collision>
+      <origin xyz="0.018 0 -0.014" />
+      <geometry>
+        <cylinder radius="0.004" length="0.016" />
       </geometry>
     </collision>
   </link>
+  <link name="airbrush_tip" />
+  <!-- Where the wrist holds the airbrush. MoveIt places this point: it is fixed to the
+       forearm, so the solver does not have to deal with the levelling joints, which it
+       gets wrong. The tip is always 78 mm in front of it, at the same height. -->
+  <link name="airbrush_grip" />
   <link name="turntable">
     <visual>
       <geometry>
@@ -60,26 +81,49 @@
       </geometry>
     </collision>
   </link>
-  <joint name="shoulder" type="continuous">
+  <joint name="shoulder" type="revolute">
     <parent link="base" />
     <child link="upper_arm" />
     <origin xyz="-0.2135940000 0.0000000000 0.0261500000" />
     <axis xyz="0 -1 0" />
-    <limit effort="1" velocity="0.25" />
+    <limit lower="-0.8151" upper="1.3402" effort="1" velocity="0.25" />
   </joint>
-  <joint name="elbow" type="continuous">
+  <joint name="elbow" type="revolute">
     <parent link="upper_arm" />
     <child link="forearm" />
     <origin xyz="0.0603307541 0.0000000000 0.1098072233" />
     <axis xyz="0 -1 0" />
-    <limit effort="1" velocity="0.25" />
+    <!-- Measured ends of the elbow servo, 25 us inside 2400 us and 500 us. Same as the ESP32 firmware. -->
+    <limit lower="-1.9628" upper="0.9856" effort="1" velocity="0.25" />
   </joint>
-  <joint name="wrist" type="continuous">
+  <!-- The wrist is not planned. These two joints turn the airbrush back by what the
+       shoulder and the elbow turned, as the wrist motor does on the real arm. -->
+  <joint name="wrist_against_shoulder" type="continuous">
     <parent link="forearm" />
-    <child link="brush_holder" />
-    <origin xyz="0.0860660033 -0.0126857757 0.0361336834" />
+    <child link="wrist_level" />
+    <!-- Along the wrist axis the airbrush's centre is 11 mm from the side of the forearm,
+         which is at y = 15.8 mm in the forearm mesh. -->
+    <origin xyz="0.0860660033 0.0048 0.0361336834" />
     <axis xyz="0 -1 0" />
-    <limit effort="1" velocity="0.25" />
+    <mimic joint="shoulder" multiplier="-1" offset="0" />
+    <limit effort="1" velocity="1" />
+  </joint>
+  <joint name="wrist_against_elbow" type="continuous">
+    <parent link="wrist_level" />
+    <child link="airbrush" />
+    <axis xyz="0 -1 0" />
+    <mimic joint="elbow" multiplier="-1" offset="0" />
+    <limit effort="1" velocity="1" />
+  </joint>
+  <joint name="airbrush_grip_joint" type="fixed">
+    <parent link="forearm" />
+    <child link="airbrush_grip" />
+    <origin xyz="0.0860660033 0.0048 0.0361336834" />
+  </joint>
+  <joint name="airbrush_tip_joint" type="fixed">
+    <parent link="airbrush" />
+    <child link="airbrush_tip" />
+    <origin xyz="0.078 0 0" />
   </joint>
   <joint name="table_rotation" type="continuous">
     <parent link="base" />
